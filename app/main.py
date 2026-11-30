@@ -19,6 +19,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.core.redis import close_redis, init_redis
 from app.db.session import engine
 from app.embeddings import build_embedder
+from app.llm import build_llm
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # reuses connections to the model server across requests. Search reaches it
         # through the get_embedder dependency, which tests override with a fake.
         app.state.embedder = build_embedder(settings)
+        app.state.llm = build_llm(settings)
         yield
+        await app.state.llm.aclose()
         await app.state.embedder.aclose()
         await close_redis()
         await engine.dispose()

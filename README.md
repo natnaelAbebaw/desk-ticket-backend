@@ -15,6 +15,7 @@ HTTP API for a multi-workspace help desk. Users belong to workspaces, and each w
 | Alembic | Schema migrations |
 | PostgreSQL 16 with pgvector (`asyncpg`) | Database and chunk embeddings, locally and in tests |
 | Ollama with `nomic-embed-text` | Free, open-source embedding model served over HTTP |
+| Ollama with `qwen3:4b` | Free, open-source LLM that writes draft answers |
 | Redis 7 | Read cache, ticket-list invalidation, rate limits, readiness |
 | Hatchling | Package build |
 | pytest, pytest-asyncio, httpx | Tests |
@@ -56,6 +57,8 @@ desk-ticket-backend/
 │   │   ├── redis.py         # Redis client lifecycle
 │   │   └── cache.py         # Cached reads and ticket-list version
 │   ├── ingestion/           # Chunker, Postgres job queue, worker process
+│   ├── answers/             # Draft answers: prompt, checks, streaming, saving
+│   ├── llm/                 # LLM interface, Ollama and fake LLMs
 │   ├── embeddings/          # Embedder interface, Ollama and fake embedders, embed phase, backfill
 │   ├── search/              # Keyword, vector, and hybrid (RRF) search
 │   ├── db/
@@ -191,6 +194,44 @@ A second file, `kettle-demo-holdout.yaml` (34 cases, `make eval-holdout`), is fo
 python -m app.evals.retrieval --rrf-k 20 --candidates 30 --any-word-hybrid
 ```
 
+## Draft answers
+
+Owners, admins, and agents can ask for a draft answer. It is written only from this workspace's approved knowledge, with citations, or it says "I don't know". **Drafts are for staff: nothing is ever sent to a customer automatically.**
+
+| Route (under `/api/v1/workspaces/{workspace_id}`) | What it does |
+|---|---|
+| `POST /answers` | Answer `{"question": "..."}` |
+| `POST /tickets/{ticket_id}/answers` | Draft a reply from the ticket's public text |
+| `GET /answers/{answer_id}` | Read a saved answer |
+| `PUT /answers/{answer_id}/rating` | `{"rating": "good" or "bad", "note": "..."}` |
+
+How one answer is made:
+1. Hybrid search finds the top 5 approved chunks. If there are none, the answer is "I don't know" and the model is not called.
+2. The model replies in a fixed JSON shape: whether the sources answer the question, then its citations with exact quotes, then the answer.
+3. Code checks the reply. Every citation must name a source that was sent, and its quote must appear in that source. The text may only refer to cited sources.
+4. A rejected reply is retried once with the reasons. After that, the answer is "I don't know".
+5. Before saving, the cited sources are checked again. If one was edited, archived, or rejected meanwhile, the answer is withheld.
+
+The checks prove that quotes are real, not that the answer reads them correctly, so drafts still need a person.
+
+**Streaming.** Both POST routes stream server-sent events by default; `"stream": false` returns one JSON response.
+
+| Event | Data |
+|---|---|
+| `sources` | What search found |
+| `progress` | `thinking` or `writing`, and the attempt number |
+| `token` | Answer text. Sent only after all its citations passed the checks |
+| `reset` | Discard the text so far: the finished reply failed a check |
+| `done` | The saved answer. Only this is final |
+| `error` | `code` and `message`, for example `llm_unavailable` |
+
+- **Model.** `qwen3:4b` through Ollama (`LLM_MODEL`), so ticket text stays on your own machine. It thinks before replying and can take minutes on a CPU. Its thinking is never shown or saved.
+- **Database.** No connection is held while the model writes.
+- **Privacy.** Internal notes and people's names never go into a ticket's prompt.
+- **Outages.** If the model is down, the API returns `503 llm_unavailable` and saves nothing. Search keeps working.
+
+`make eval-answers` runs the retrieval eval's questions through the real model. It counts unanswerable questions refused, answerable ones answered, answers citing an expected source, and replies that passed the checks first time. `make eval-answers-holdout` does the same with the holdout questions.
+
 ## Local
 
 Requires Python 3.12+.
@@ -201,7 +242,7 @@ source .venv/bin/activate
 make install
 cp .env.example .env
 make db        # Postgres and Redis in Docker
-make ollama    # embedding model in Docker (first run downloads ~270 MB)
+make ollama    # embedding model and LLM in Docker (first run downloads ~2.8 GB)
 make migrate
 make dev        # API
 make worker     # ingestion and embeddings, in a second terminal

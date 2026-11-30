@@ -1,3 +1,4 @@
+from app.models.answer import Answer, AnswerRating, AnswerStatus, NoAnswerReason
 from app.models.ingestion import IngestionJob, JobStatus, KnowledgeChunk
 from app.models.knowledge import KnowledgeKind, KnowledgeSource, KnowledgeStatus
 from app.models.ticket import (
@@ -14,6 +15,9 @@ from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember, WorkspaceRole
 
 __all__ = [
+    "Answer",
+    "AnswerRating",
+    "AnswerStatus",
     "IngestionJob",
     "JobStatus",
     "KnowledgeChunk",
@@ -21,6 +25,7 @@ __all__ = [
     "KnowledgeSource",
     "KnowledgeStatus",
     "MessageType",
+    "NoAnswerReason",
     "Ticket",
     "TicketCategory",
     "TicketEvent",

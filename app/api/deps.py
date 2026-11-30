@@ -14,6 +14,7 @@ from app.core.redis import get_redis
 from app.core.security import decode_access_token, unauthorized
 from app.db.session import get_db
 from app.embeddings import Embedder
+from app.llm import LLM
 from app.models.user import User
 from app.models.workspace import WorkspaceMember, WorkspaceRole
 
@@ -71,6 +72,11 @@ def require_role(*roles: WorkspaceRole) -> Callable[..., Awaitable[WorkspaceMemb
 def get_embedder(request: Request) -> Embedder:
     """The process-wide embedder built at startup (see lifespan in app/main.py)."""
     return request.app.state.embedder
+
+
+def get_llm(request: Request) -> LLM:
+    """The process-wide language model client, like get_embedder."""
+    return request.app.state.llm
 
 
 def _identity(request: Request) -> str:
