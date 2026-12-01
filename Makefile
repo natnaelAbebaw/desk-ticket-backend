@@ -1,4 +1,4 @@
-.PHONY: install db ollama dev worker reembed seed seed-reset eval eval-baseline eval-holdout test lint migrate
+.PHONY: install db ollama dev worker reembed seed seed-reset eval eval-baseline eval-holdout eval-answers eval-answers-holdout test lint migrate
 
 install:
 	python -m pip install -e ".[dev]"
@@ -6,9 +6,10 @@ install:
 db:
 	docker compose up -d db redis
 
-# The local embedding model. The first run downloads nomic-embed-text (about 270 MB).
+# The local models. The first run downloads nomic-embed-text (about 270 MB) and
+# qwen3:4b (about 2.5 GB).
 ollama:
-	docker compose up -d ollama ollama-pull
+	docker compose up -d ollama ollama-pull ollama-pull-llm
 
 dev:
 	uvicorn app.main:app --reload
@@ -38,6 +39,14 @@ eval-baseline:
 # Questions that search settings are never tuned on (see the file's header).
 eval-holdout:
 	python -m app.evals.retrieval --dataset evals/retrieval/kettle-demo-holdout.yaml
+
+# Draft answers with the real LLM. Slow on a CPU: every question is a full answer. Add
+# `--resume` by hand to continue an interrupted run (see app/evals/answers.py).
+eval-answers:
+	python -m app.evals.answers
+
+eval-answers-holdout:
+	python -m app.evals.answers --dataset evals/retrieval/kettle-demo-holdout.yaml
 
 test:
 	pytest

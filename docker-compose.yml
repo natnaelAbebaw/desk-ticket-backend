@@ -63,10 +63,11 @@ services:
       ollama-pull:
         condition: service_completed_successfully
 
-  # Serves the open-source embedding model over HTTP. Pinned like the other images so
-  # an upgrade is a deliberate change. CPU only; see Ollama's docs to add a GPU.
+  # Serves the open-source embedding model and LLM over HTTP. Pinned like the other
+  # images so an upgrade is a deliberate change (rerun `make eval` after one: it can
+  # change the vectors slightly). CPU only; see Ollama's docs to add a GPU.
   ollama:
-    image: ollama/ollama:0.5.7
+    image: ollama/ollama:0.40.16
     ports:
       - "11434:11434"
     healthcheck:
@@ -81,8 +82,19 @@ services:
   # One-off job: download the embedding model into the ollama service, then exit.
   # Instant after the first time, because the model is already in the volume.
   ollama-pull:
-    image: ollama/ollama:0.5.7
+    image: ollama/ollama:0.40.16
     entrypoint: ["ollama", "pull", "${EMBEDDING_MODEL:-nomic-embed-text}"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  # The same for the LLM (about 2.5 GB the first time). A separate job, so the worker,
+  # which only needs the embedding model, does not wait for this download.
+  ollama-pull-llm:
+    image: ollama/ollama:0.40.16
+    entrypoint: ["ollama", "pull", "${LLM_MODEL:-qwen3:4b}"]
     environment:
       OLLAMA_HOST: http://ollama:11434
     depends_on:

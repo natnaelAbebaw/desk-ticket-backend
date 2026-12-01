@@ -41,6 +41,21 @@ class Settings(BaseSettings):
     # without them. Other models use different ones (or none): set both to "" then.
     embedding_document_prefix: str = "search_document: "
     embedding_query_prefix: str = "search_query: "
+    # Answer generation. See app/llm/ and app/answers/. Uses ollama_url above.
+    llm_provider: Literal["ollama", "fake"] = "ollama"
+    llm_model: str = "qwen3:4b"
+    # Whether the model reasons before replying. Slower but more careful. "off" is risky
+    # with qwen3: some Ollama versions then ignore the JSON format
+    # (github.com/ollama/ollama/issues/14645). "default" sends nothing, which models that
+    # cannot think need.
+    llm_think: Literal["on", "off", "default"] = "on"
+    # Room for the prompt, the thinking, and the answer together. Five chunks are about
+    # 3,000 tokens at most, plus the ticket.
+    llm_context_tokens: int = Field(default=12_288, ge=2_048)
+    # Thinking counts towards this too.
+    llm_max_output_tokens: int = Field(default=6_144, ge=256)
+    # For the whole answer, including a retry. On a laptop CPU minutes are normal.
+    llm_timeout_seconds: float = Field(default=900.0, gt=0)
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     log_level: str = "INFO"
     log_json: bool = False
@@ -70,6 +85,8 @@ class Settings(BaseSettings):
         if self.embedding_provider == "fake":
             # Fake vectors would make search silently return nonsense.
             raise ValueError("EMBEDDING_PROVIDER=fake is for tests only")
+        if self.llm_provider == "fake":
+            raise ValueError("LLM_PROVIDER=fake is for tests only")
         return self
 
 

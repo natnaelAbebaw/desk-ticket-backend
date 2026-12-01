@@ -8,7 +8,7 @@ route passing it along.
 
 from fastapi import APIRouter
 
-from app.api.v1 import auth, knowledge, tickets, users, workspaces
+from app.api.v1 import answers, auth, knowledge, tickets, users, workspaces
 
 api_router = APIRouter()
 # `tags` only group routes in the OpenAPI docs at /docs. They do not affect routing.
@@ -31,4 +31,15 @@ api_router.include_router(
     knowledge.router,
     prefix="/workspaces/{workspace_id}/knowledge",
     tags=["knowledge"],
+)
+# Same pattern: POST .../tickets/{ticket_id}/answers lives with the answers feature.
+api_router.include_router(
+    answers.ticket_router,
+    prefix="/workspaces/{workspace_id}/tickets",
+    tags=["answers"],
+)
+api_router.include_router(
+    answers.router,
+    prefix="/workspaces/{workspace_id}/answers",
+    tags=["answers"],
 )

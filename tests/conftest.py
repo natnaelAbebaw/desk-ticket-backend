@@ -29,6 +29,7 @@ os.environ["DATABASE_URL"] = TEST_URL.render_as_string(hide_password=False)
 # Belt and braces: tests pass a FakeEmbedder explicitly, but anything that builds an
 # embedder from settings must never reach out to a real model either.
 os.environ["EMBEDDING_PROVIDER"] = "fake"
+os.environ["LLM_PROVIDER"] = "fake"
 
 import pytest_asyncio
 from alembic.config import Config
@@ -43,12 +44,13 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from alembic import command
-from app.api.deps import get_embedder
+from app.api.deps import get_embedder, get_llm
 from app.core.config import Settings, get_settings
 from app.core.redis import close_redis
 from app.db.base import Base
-from app.db.session import get_db
+from app.db.session import get_db, get_session_factory
 from app.embeddings import FakeEmbedder
+from app.llm import FakeLLM
 from app.main import app
 
 
@@ -94,7 +96,10 @@ async def db_engine(engine: AsyncEngine) -> AsyncEngine:
 
 @pytest_asyncio.fixture
 async def client(
-    monkeypatch: pytest.MonkeyPatch, db_engine: AsyncEngine, embedder: FakeEmbedder
+    monkeypatch: pytest.MonkeyPatch,
+    db_engine: AsyncEngine,
+    embedder: FakeEmbedder,
+    llm: FakeLLM,
 ) -> AsyncIterator[AsyncClient]:
     monkeypatch.setenv("REDIS_URL", "")
     monkeypatch.setenv("SECRET_KEY", "test-secret-key-that-is-at-least-32-chars")
@@ -115,6 +120,8 @@ async def client(
     # built in tests. The override hands search the same fake the worker tests use,
     # so chunk vectors and query vectors come from one model.
     app.dependency_overrides[get_embedder] = lambda: embedder
+    app.dependency_overrides[get_llm] = lambda: llm
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as http:
         yield http
@@ -143,3 +150,9 @@ def settings() -> Settings:
 @pytest.fixture
 def embedder() -> FakeEmbedder:
     return FakeEmbedder()
+
+
+@pytest.fixture
+def llm() -> FakeLLM:
+    # Says "I don't know" unless the test queues replies on llm.replies.
+    return FakeLLM()

@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Kettle demo (seeded data)",
-    "description": "Generate a Postman collection for exploring the seeded demo data by hand.\n\n    make seed-reset                # fresh demo data first (see app/seed/)\n    python postman/build_demo.py   # writes postman/kettle-demo.postman_collection.json\n\nUnlike desk-ticket.postman_collection.json, which builds its own users and data from\nscratch, this one logs in as the seeded people (Maya the owner, Priya the agent, Sam\nthe member, Rosa from the other company) and works with what `make seed` loaded.\n\nFolders 1 and 5 (search, isolation) only read, so they can be sent any number of times.\nFolders 2 to 4 change data (approve a draft, file and resolve a ticket). A second run\nof those gets 409s, because the draft is already approved: `make seed-reset` first.\n",
+    "description": "Generate a Postman collection for exploring the seeded demo data by hand.\n\n    make seed-reset                # fresh demo data first (see app/seed/)\n    python postman/build_demo.py   # writes postman/kettle-demo.postman_collection.json\n\nUnlike desk-ticket.postman_collection.json, which builds its own users and data from\nscratch, this one logs in as the seeded people (Maya the owner, Priya the agent, Sam\nthe member, Rosa from the other company) and works with what `make seed` loaded.\n\nFolders 1 and 5 (search, isolation) only read, and folder 6 (draft answers, needs the\nLLM) only adds drafts, so those can be sent any number of times.\nFolders 2 to 4 change data (approve a draft, file and resolve a ticket). A second run\nof those gets 409s, because the draft is already approved: `make seed-reset` first.\n",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -1924,6 +1924,386 @@
               }
             ],
             "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/knowledge"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Draft answers (slow: needs the LLM)",
+      "description": "Every answer is written by the local model: on a CPU that can take minutes, so set Settings > Request timeout to 0 first. A failed 'answered' or 'does not know' check is about model quality, not necessarily a bug.",
+      "item": [
+        {
+          "name": "Streamed: watch the events arrive",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"our wifi keeps dropping, can we still take cards?\",\n  \"stream\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Answer with citations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "pm.test(\"answered\", () => pm.expect(a.status === \"answered\").to.be.true);",
+                  "pm.test(\"cites refunds\", () => pm.expect(a.citations.some(c => c.heading.includes(\"Refunds\"))).to.be.true);",
+                  "pm.collectionVariables.set(\"answer_id\", a.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"can I give someone their money back for just one item\",\n  \"stream\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Exact code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "pm.test(\"answered\", () => pm.expect(a.status === \"answered\").to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"what does K-310 mean\",\n  \"stream\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Unknown: nothing about it",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "pm.test(\"says it does not know\", () => pm.expect(a.status === \"no_answer\" && a.answer === null).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"is there a dark mode for the POS\",\n  \"stream\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Unknown: only Harbor Books knows",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "pm.test(\"says it does not know\", () => pm.expect(a.status === \"no_answer\" && a.answer === null).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"are signed copies final sale\",\n  \"stream\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Find the K-415 ticket",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "{ const found = pm.response.json().items.find(x => x.subject.includes(\"K-415\") || x.description.includes(\"K-415\"));",
+                  "pm.test(\"found a K-415 ticket\", () => pm.expect(found, \"run make seed-reset?\").to.exist);",
+                  "if (found) { pm.collectionVariables.set(\"draft_ticket_id\", found.id); } }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/tickets?limit=100"
+          }
+        },
+        {
+          "name": "Draft a reply to that ticket",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/tickets/{{draft_ticket_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stream\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Read an answer again",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/answers/{{answer_id}}"
+          }
+        },
+        {
+          "name": "Rate it",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"rated\", () => pm.expect(pm.response.json().rating === \"good\").to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/answers/{{answer_id}}/rating",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": \"good\",\n  \"note\": \"Right article\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Sam (member) asks -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sam_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"refund?\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Rosa (other company) reads it -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{rosa_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{harbor_id}}/answers/{{answer_id}}"
           }
         }
       ]

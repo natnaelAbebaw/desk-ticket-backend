@@ -7,7 +7,8 @@ Unlike desk-ticket.postman_collection.json, which builds its own users and data 
 scratch, this one logs in as the seeded people (Maya the owner, Priya the agent, Sam
 the member, Rosa from the other company) and works with what `make seed` loaded.
 
-Folders 1 and 5 (search, isolation) only read, so they can be sent any number of times.
+Folders 1 and 5 (search, isolation) only read, and folder 6 (draft answers, needs the
+LLM) only adds drafts, so those can be sent any number of times.
 Folders 2 to 4 change data (approve a draft, file and resolve a ticket). A second run
 of those gets 409s, because the draft is already approved: `make seed-reset` first.
 """
@@ -524,6 +525,108 @@ def isolation() -> dict[str, Any]:
     )
 
 
+# The draft, its citations, and how long it took, in the Postman Console.
+SHOW_ANSWER = """
+const a = pm.response.json();
+console.log(a.status, a.no_answer_reason || "", "|", a.model, "|", a.duration_ms / 1000, "s");
+console.log(a.answer);
+console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));
+if (a.problems.length) console.log("rejected attempts:", a.problems);
+"""
+
+
+def answers() -> dict[str, Any]:
+    url = KETTLE + "/answers"
+
+    def ask(name: str, question: str, tests: str = "", *, stream: bool = False) -> dict[str, Any]:
+        # A stream is not JSON, so it gets no SHOW_ANSWER: Postman shows its events live.
+        return req(
+            name,
+            "POST",
+            url,
+            as_user="priya",
+            body={"question": question, "stream": stream},
+            tests=status(200) + ("" if stream else SHOW_ANSWER) + tests,
+        )
+
+    answered = check("answered", 'a.status === "answered"')
+    refused = check("says it does not know", 'a.status === "no_answer" && a.answer === null')
+    return folder(
+        "6. Draft answers (slow: needs the LLM)",
+        "Every answer is written by the local model: on a CPU that can take minutes, so set "
+        "Settings > Request timeout to 0 first. A failed 'answered' or 'does not know' check "
+        "is about model quality, not necessarily a bug.",
+        [
+            ask(
+                "Streamed: watch the events arrive",
+                "our wifi keeps dropping, can we still take cards?",
+                stream=True,
+            ),
+            ask(
+                "Answer with citations",
+                "can I give someone their money back for just one item",
+                answered
+                + check("cites refunds", 'a.citations.some(c => c.heading.includes("Refunds"))')
+                + save("answer_id", "a.id"),
+            ),
+            ask("Exact code", "what does K-310 mean", answered),
+            ask("Unknown: nothing about it", "is there a dark mode for the POS", refused),
+            ask("Unknown: only Harbor Books knows", "are signed copies final sale", refused),
+            req(
+                "Find the K-415 ticket",
+                "GET",
+                f"{KETTLE}/tickets?limit=100",
+                as_user="priya",
+                tests=status(200)
+                + find(
+                    "draft_ticket_id",
+                    "pm.response.json().items",
+                    'x.subject.includes("K-415") || x.description.includes("K-415")',
+                    "a K-415 ticket",
+                ),
+            ),
+            req(
+                "Draft a reply to that ticket",
+                "POST",
+                KETTLE + "/tickets/{{draft_ticket_id}}/answers",
+                as_user="priya",
+                body={"stream": False},
+                tests=status(200) + SHOW_ANSWER,
+            ),
+            req(
+                "Read an answer again",
+                "GET",
+                url + "/{{answer_id}}",
+                as_user="priya",
+                tests=status(200) + SHOW_ANSWER,
+            ),
+            req(
+                "Rate it",
+                "PUT",
+                url + "/{{answer_id}}/rating",
+                as_user="priya",
+                body={"rating": "good", "note": "Right article"},
+                tests=status(200) + check("rated", 'pm.response.json().rating === "good"'),
+            ),
+            req(
+                "Sam (member) asks -> 403",
+                "POST",
+                url,
+                as_user="sam",
+                body={"question": "refund?"},
+                tests=status(403),
+            ),
+            req(
+                "Rosa (other company) reads it -> 404",
+                "GET",
+                HARBOR + "/answers/{{answer_id}}",
+                as_user="rosa",
+                tests=status(404),
+            ),
+        ],
+    )
+
+
 def build() -> dict[str, Any]:
     return {
         "info": {
@@ -542,6 +645,7 @@ def build() -> dict[str, Any]:
             tickets(),
             ticket_to_knowledge(),
             isolation(),
+            answers(),
         ],
     }
 

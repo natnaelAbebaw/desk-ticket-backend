@@ -59,3 +59,4 @@ python postman/build.py
 | 3. Tickets | Filter the 22 tickets, read one conversation and its history, then take Sam's new ticket all the way to resolved |
 | 4. Ticket → knowledge | Turn that resolved ticket into an answer, approve it, and find it in search |
 | 5. Tenant isolation | Rosa and Maya can't see each other's data, and Sam, a member, can't use knowledge search |
+| 6. Draft answers | Streamed and JSON answers, two "I don't know" questions, a ticket draft, rating, and access checks. Needs the LLM and is slow on a CPU |
