@@ -1,3 +1,4 @@
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -14,7 +15,13 @@ from app.core.cache import RECORD_TTL_SECONDS, get_text, set_text
 from app.db.session import get_db
 from app.models.workspace import WorkspaceMember, WorkspaceRole
 from app.schemas.common import Page
-from app.schemas.workspace import MemberCreate, MemberRead, WorkspaceCreate, WorkspaceRead
+from app.schemas.workspace import (
+    MemberAccountUpdate,
+    MemberCreate,
+    MemberRead,
+    WorkspaceCreate,
+    WorkspaceRead,
+)
 from app.services import workspaces as workspace_service
 
 router = APIRouter(dependencies=[Depends(rate_limit_default)])
@@ -88,6 +95,26 @@ async def add_member(
     """Owners and admins add members. Only owners can add owners or admins."""
     member = await workspace_service.add_member(
         session, manager.workspace_id, payload, actor_role=manager.role
+    )
+    return MemberRead.model_validate(member)
+
+
+# PUT: setting the same account twice changes nothing.
+@router.put(
+    "/{workspace_id}/members/{user_id}/account",
+    response_model=MemberRead,
+    dependencies=[Depends(rate_limit_writes)],
+)
+async def set_member_account(
+    user_id: uuid.UUID,
+    payload: MemberAccountUpdate,
+    manager: MemberManager,
+    session: AsyncSession = Depends(get_db),
+) -> MemberRead:
+    """Link a member to their account in the company's systems (or unlink with null).
+    The agent then looks up that account's live data for this member's tickets."""
+    member = await workspace_service.set_account(
+        session, manager.workspace_id, user_id, payload.account_ref
     )
     return MemberRead.model_validate(member)
 

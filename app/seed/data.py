@@ -27,6 +27,9 @@ class Person:
     name: str
     email: str
     role: str  # role in their workspace: owner, admin, agent, member
+    # Their account in the company's own systems (app/live/demo.py), so the agent can
+    # look up live data for their tickets. None: nothing to look up.
+    account: str | None = None
 
 
 @dataclass(frozen=True)
@@ -137,8 +140,8 @@ KETTLE_PEOPLE = [
     Person("priya", "Priya Raman", "priya@kettle.test", "agent"),
     Person("leo", "Leo Brandt", "leo@kettle.test", "agent"),
     # Members file tickets on behalf of the cafés they look after.
-    Person("sam", "Sam Whitfield", "sam@kettle.test", "member"),
-    Person("june", "June Park", "june@kettle.test", "member"),
+    Person("sam", "Sam Whitfield", "sam@kettle.test", "member", account="acct_bean_there"),
+    Person("june", "June Park", "june@kettle.test", "member", account="acct_corner_cup"),
 ]
 
 KETTLE_TICKETS = [
@@ -512,7 +515,8 @@ KETTLE_TICKETS = [
 # ============================================================== Harbor Books
 
 HARBOR_PEOPLE = [
-    Person("owner", "Rosa Delgado", "rosa@harbor.test", "owner"),
+    # Rosa files her shop's tickets herself, so she has an account too.
+    Person("owner", "Rosa Delgado", "rosa@harbor.test", "owner", account="acct_harbor_main"),
     Person("tom", "Tom Ilsley", "tom@harbor.test", "agent"),
 ]
 

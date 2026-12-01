@@ -76,6 +76,26 @@ async def add_member(
     return member
 
 
+async def set_account(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    user_id: uuid.UUID,
+    account_ref: str | None,
+) -> WorkspaceMember:
+    """Link a member to their account in the company's systems, or unlink them.
+
+    Only staff set this (the route checks the role), never the member: whoever picks the
+    account decides whose payouts and orders the agent reads for that member's tickets.
+    """
+    member = await session.get(WorkspaceMember, (workspace_id, user_id))
+    if member is None:
+        raise AppError("not_found", "Member not found", status_code=404)
+    member.account_ref = account_ref
+    await session.commit()
+    await session.refresh(member)
+    return member
+
+
 async def list_members(
     session: AsyncSession,
     workspace_id: uuid.UUID,

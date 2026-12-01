@@ -60,3 +60,4 @@ python postman/build.py
 | 4. Ticket → knowledge | Turn that resolved ticket into an answer, approve it, and find it in search |
 | 5. Tenant isolation | Rosa and Maya can't see each other's data, and Sam, a member, can't use knowledge search |
 | 6. Draft answers | Streamed and JSON answers, two "I don't know" questions, a ticket draft, rating, and access checks. Needs the LLM and is slow on a CPU |
+| 7. Agent: live account data | Ticket drafts that look up the café's payouts, devices or orders first (the console shows each lookup), a ticket that needs no lookup, `use_tools: false`, and who may link accounts. Needs the LLM and is slow |

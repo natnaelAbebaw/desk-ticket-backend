@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Kettle demo (seeded data)",
-    "description": "Generate a Postman collection for exploring the seeded demo data by hand.\n\n    make seed-reset                # fresh demo data first (see app/seed/)\n    python postman/build_demo.py   # writes postman/kettle-demo.postman_collection.json\n\nUnlike desk-ticket.postman_collection.json, which builds its own users and data from\nscratch, this one logs in as the seeded people (Maya the owner, Priya the agent, Sam\nthe member, Rosa from the other company) and works with what `make seed` loaded.\n\nFolders 1 and 5 (search, isolation) only read, and folder 6 (draft answers, needs the\nLLM) only adds drafts, so those can be sent any number of times.\nFolders 2 to 4 change data (approve a draft, file and resolve a ticket). A second run\nof those gets 409s, because the draft is already approved: `make seed-reset` first.\n",
+    "description": "Generate a Postman collection for exploring the seeded demo data by hand.\n\n    make seed-reset                # fresh demo data first (see app/seed/)\n    python postman/build_demo.py   # writes postman/kettle-demo.postman_collection.json\n\nUnlike desk-ticket.postman_collection.json, which builds its own users and data from\nscratch, this one logs in as the seeded people (Maya the owner, Priya the agent, Sam\nthe member, Rosa from the other company) and works with what `make seed` loaded.\n\nFolders 1 and 5 (search, isolation) only read, and folders 6 and 7 (draft answers and\nthe agent, need the LLM) only add drafts, so those can be sent any number of times.\nFolders 2 to 4 change data (approve a draft, file and resolve a ticket). A second run\nof those gets 409s, because the draft is already approved: `make seed-reset` first.\n",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -1979,6 +1979,12 @@
                   "console.log(a.answer);",
                   "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
                   "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}",
                   "pm.test(\"answered\", () => pm.expect(a.status === \"answered\").to.be.true);",
                   "pm.test(\"cites refunds\", () => pm.expect(a.citations.some(c => c.heading.includes(\"Refunds\"))).to.be.true);",
                   "pm.collectionVariables.set(\"answer_id\", a.id);"
@@ -2020,6 +2026,12 @@
                   "console.log(a.answer);",
                   "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
                   "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}",
                   "pm.test(\"answered\", () => pm.expect(a.status === \"answered\").to.be.true);"
                 ]
               }
@@ -2059,6 +2071,12 @@
                   "console.log(a.answer);",
                   "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
                   "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}",
                   "pm.test(\"says it does not know\", () => pm.expect(a.status === \"no_answer\" && a.answer === null).to.be.true);"
                 ]
               }
@@ -2098,6 +2116,12 @@
                   "console.log(a.answer);",
                   "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
                   "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}",
                   "pm.test(\"says it does not know\", () => pm.expect(a.status === \"no_answer\" && a.answer === null).to.be.true);"
                 ]
               }
@@ -2163,7 +2187,13 @@
                   "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
                   "console.log(a.answer);",
                   "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
-                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);"
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}"
                 ]
               }
             }
@@ -2201,7 +2231,13 @@
                   "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
                   "console.log(a.answer);",
                   "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
-                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);"
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}"
                 ]
               }
             }
@@ -2304,6 +2340,421 @@
               }
             ],
             "url": "{{base_url}}/api/v1/workspaces/{{harbor_id}}/answers/{{answer_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Agent: live account data (slow: needs the LLM)",
+      "description": "Ticket drafts for Sam and June first look up their caf\u00e9's live data (payouts, devices, orders) from the demo company system. The console shows each lookup. As in folder 6, set Settings > Request timeout to 0; a failed 'looked up' check is about the model's choices, not necessarily a bug.",
+      "item": [
+        {
+          "name": "Sam: who am I (saves sam_id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set(\"sam_id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{sam_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/users/me"
+          }
+        },
+        {
+          "name": "Members with a linked account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "console.table(pm.response.json().items.map(m => ({ user: m.user_id, role: m.role, account: m.account_ref })));",
+                  "pm.test(\"Sam and June are linked\", () => pm.expect(pm.response.json().items.filter(m => m.account_ref).length === 2).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{maya_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/members"
+          }
+        },
+        {
+          "name": "Find June's payout-on-hold ticket",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "{ const found = pm.response.json().items.find(x => x.subject === \"Payout on hold, email asks for documents\");",
+                  "pm.test(\"found Payout on hold, email asks for documents\", () => pm.expect(found, \"run make seed-reset?\").to.exist);",
+                  "if (found) { pm.collectionVariables.set(\"hold_ticket_id\", found.id); } }",
+                  "{ const found = pm.response.json().items.find(x => x.subject === \"Kitchen screen not showing new orders\");",
+                  "pm.test(\"found Kitchen screen not showing new orders\", () => pm.expect(found, \"run make seed-reset?\").to.exist);",
+                  "if (found) { pm.collectionVariables.set(\"kds_ticket_id\", found.id); } }",
+                  "{ const found = pm.response.json().items.find(x => x.subject === \"Why was I charged a fee on a refund?\");",
+                  "pm.test(\"found Why was I charged a fee on a refund?\", () => pm.expect(found, \"run make seed-reset?\").to.exist);",
+                  "if (found) { pm.collectionVariables.set(\"fee_ticket_id\", found.id); } }",
+                  "{ const found = pm.response.json().items.find(x => x.subject === \"Can we take payments when the wifi is down?\");",
+                  "pm.test(\"found Can we take payments when the wifi is down?\", () => pm.expect(found, \"run make seed-reset?\").to.exist);",
+                  "if (found) { pm.collectionVariables.set(\"offline_ticket_id\", found.id); } }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/tickets?limit=100"
+          }
+        },
+        {
+          "name": "Payout on hold: looks up payouts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}",
+                  "pm.test(\"looked up get_payouts\", () => pm.expect(a.steps.some(s => s.tool === \"get_payouts\")).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/tickets/{{hold_ticket_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stream\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Same, streamed: watch tool_call and tool_result",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/tickets/{{hold_ticket_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Kitchen screen offline: looks up devices",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}",
+                  "pm.test(\"looked up get_devices\", () => pm.expect(a.steps.some(s => s.tool === \"get_devices\")).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/tickets/{{kds_ticket_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stream\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Refund fee, no order number: should not guess one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}",
+                  "pm.test(\"no get_order\", () => pm.expect(!a.steps.some(s => s.tool === \"get_order\")).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/tickets/{{fee_ticket_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stream\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "General question: needs no lookup",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}",
+                  "pm.test(\"no lookups\", () => pm.expect(a.steps.length === 0).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/tickets/{{offline_ticket_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stream\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "use_tools false: knowledge base only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const a = pm.response.json();",
+                  "console.log(a.status, a.no_answer_reason || \"\", \"|\", a.model, \"|\", a.duration_ms / 1000, \"s\");",
+                  "console.log(a.answer);",
+                  "console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));",
+                  "if (a.problems.length) console.log(\"rejected attempts:\", a.problems);",
+                  "// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.",
+                  "if (a.steps && a.steps.length) {",
+                  "  console.log(\"account\", a.account_ref, \"| agent\", a.agent_version);",
+                  "  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,",
+                  "    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));",
+                  "}",
+                  "pm.test(\"no lookups\", () => pm.expect(a.steps.length === 0 && a.account_ref === null).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/tickets/{{hold_ticket_id}}/answers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stream\": false,\n  \"use_tools\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Priya (agent) links an account -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{priya_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/members/{{sam_id}}/account",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"account_ref\": \"acct_corner_cup\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Omar (admin) sets Sam's account (same value: nothing changes)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"linked\", () => pm.expect(pm.response.json().account_ref === \"acct_bean_there\").to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{omar_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/workspaces/{{workspace_id}}/members/{{sam_id}}/account",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"account_ref\": \"acct_bean_there\"\n}"
+            }
           }
         }
       ]

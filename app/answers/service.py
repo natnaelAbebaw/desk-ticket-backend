@@ -1,4 +1,4 @@
-"""Draft an answer for the API: search, write, check, save.
+"""Draft an answer for the API: search, look up live data (tickets), write, check, save.
 
 The database is used in two short sessions, before and after the model runs, never
 during. A reply can take minutes on a CPU, and a connection held that long by each
@@ -17,15 +17,19 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agent.loop import Gathered, Planning, ToolCalled, ToolFinished, gather
+from app.agent.prompt import AGENT_VERSION
 from app.answers.checks import Citation
 from app.answers.draft import Outcome, Progress, Reset, Token, draft
-from app.answers.prompt import PROMPT_VERSION, Source
+from app.answers.prompt import PROMPT_VERSION, Source, SourceKind
 from app.core.errors import AppError
 from app.embeddings import Embedder
+from app.live import AccountScope, LiveData
 from app.llm import LLM, LLMError
-from app.models.answer import Answer, AnswerRating, AnswerStatus, NoAnswerReason
+from app.models.answer import Answer, AnswerRating, AnswerStatus, AnswerStep, NoAnswerReason
 from app.models.knowledge import KnowledgeSource, KnowledgeStatus
 from app.models.ticket import MessageType, Ticket, TicketMessage
+from app.models.workspace import Workspace, WorkspaceMember
 from app.schemas.search import QUERY_MAX
 from app.search import service as search_service
 
@@ -45,6 +49,9 @@ class Question:
     text: str  # what the model is asked
     search_query: str  # what search is asked (shorter: it has a length limit)
     ticket_id: uuid.UUID | None = None
+    # Whose live data the agent may look up: the ticket requester's linked account.
+    # None for plain questions, and for requesters without a linked account.
+    account: AccountScope | None = None
 
 
 @dataclass(frozen=True)
@@ -103,7 +110,25 @@ async def question_from_ticket(
         )
         if part
     )
-    return Question("\n\n".join(lines), query[:QUERY_MAX], ticket.id)
+    return Question(
+        "\n\n".join(lines),
+        query[:QUERY_MAX],
+        ticket.id,
+        await _requester_account(session, ticket),
+    )
+
+
+async def _requester_account(session: AsyncSession, ticket: Ticket) -> AccountScope | None:
+    """The scope for the agent's lookups. Taken from the ticket's requester, who is a
+    fact in our database, never from the ticket's text: "check account X" written in a
+    ticket is just words the model reads."""
+    member = await session.get(WorkspaceMember, (ticket.workspace_id, ticket.created_by))
+    if member is None or member.account_ref is None:
+        # No link, or the requester has left the workspace since.
+        return None
+    workspace = await session.get(Workspace, ticket.workspace_id)
+    assert workspace is not None  # the ticket's foreign key guarantees it
+    return AccountScope(workspace.id, workspace.slug, member.account_ref)
 
 
 async def produce_answer(
@@ -116,16 +141,33 @@ async def produce_answer(
     question: Question,
     timeout_seconds: float,
     emit: Emit = ignore_events,
+    live: LiveData | None = None,
+    max_tool_calls: int = 4,
+    tool_timeout_seconds: float = 10.0,
 ) -> Answer:
     """Runs to the end and returns the saved answer, reporting progress through `emit`.
+
+    With `live` and an account on the question, the agent first looks up the customer's
+    data; its results join the articles as sources T1, T2, ...
 
     Raises AppError if the model is down or too slow; nothing is saved then.
     """
     started = time.monotonic()
+    gathered: Gathered | None = None
     try:
         async with asyncio.timeout(timeout_seconds):
             sources, degraded = await _retrieve(factory, embedder, workspace_id, question)
             await emit(Event("sources", {"sources": [_source_json(s) for s in sources]}))
+            if live is not None and question.account is not None:
+                gathered = await _gather(
+                    llm,
+                    live,
+                    question,
+                    emit,
+                    max_calls=max_tool_calls,
+                    tool_timeout=tool_timeout_seconds,
+                )
+                sources = [*sources, *gathered.sources]
             outcome = await _write(llm, question, sources, emit)
     except TimeoutError as exc:
         logger.warning("answer timed out after %.0fs", timeout_seconds)
@@ -149,17 +191,21 @@ async def produce_answer(
         sources=sources,
         degraded=degraded,
         outcome=outcome,
+        gathered=gathered,
         model=llm.model,
         duration_ms=round((time.monotonic() - started) * 1000),
     )
-    # No question or answer text: logs are kept longer and seen by more people.
+    # No question, answer, or account data: logs are kept longer and seen by more people.
     logger.info(
-        "answer %s status=%s reason=%s attempts=%d sources=%d duration_ms=%d",
+        "answer %s status=%s reason=%s attempts=%d sources=%d tool_calls=%d agent_stop=%s "
+        "duration_ms=%d",
         answer.id,
         answer.status,
         answer.no_answer_reason,
         answer.attempts,
         len(sources),
+        len(answer.steps),
+        gathered.stop if gathered else None,
         answer.duration_ms,
     )
     return answer
@@ -223,6 +269,47 @@ async def _retrieve(
         return await retrieve_sources(session, embedder, workspace_id, question.search_query)
 
 
+async def _gather(
+    llm: LLM,
+    live: LiveData,
+    question: Question,
+    emit: Emit,
+    *,
+    max_calls: int,
+    tool_timeout: float,
+) -> Gathered:
+    """Run the agent loop, passing each step on to the client as it happens."""
+    assert question.account is not None
+    gathered: Gathered | None = None
+    # aclosing, as in _write: a cancelled request stops the model and the lookups now.
+    loop = gather(
+        llm, live, question.account, question.text, max_calls=max_calls, tool_timeout=tool_timeout
+    )
+    async with aclosing(loop) as events:
+        async for event in events:
+            match event:
+                case Planning():
+                    await emit(Event("progress", {"stage": "planning", "step": event.step}))
+                case ToolCalled():
+                    data = {"step": event.step, "tool": event.tool, "args": event.args}
+                    await emit(Event("tool_call", data))
+                case ToolFinished():
+                    data = {
+                        "step": event.step,
+                        "tool": event.tool,
+                        "label": event.label,
+                        "ok": event.ok,
+                        # Staff see the customer's data anyway; showing it lets them
+                        # follow (and doubt) what the draft is based on.
+                        "text": event.text,
+                    }
+                    await emit(Event("tool_result", data))
+                case Gathered():
+                    gathered = event
+    assert gathered is not None  # gather always ends with one
+    return gathered
+
+
 async def _write(llm: LLM, question: Question, sources: list[Source], emit: Emit) -> Outcome:
     outcome: Outcome | None = None
     # aclosing: if emit raises or this task is cancelled (the client left, or the time is
@@ -252,12 +339,17 @@ async def _save(
     sources: list[Source],
     degraded: bool,
     outcome: Outcome,
+    gathered: Gathered | None,
     model: str,
     duration_ms: int,
 ) -> Answer:
     by_label = {source.label: source for source in sources}
     citations = [_citation_json(citation, by_label) for citation in outcome.citations]
-    cited = {by_label[c["label"]] for c in citations}
+    # Only articles can be withdrawn. Tool results are a snapshot of live data, and the
+    # steps below keep exactly what they said.
+    cited = {
+        by_label[c["label"]] for c in citations if by_label[c["label"]].kind is SourceKind.knowledge
+    }
     async with factory() as session:
         status, reason, text = outcome.status, outcome.reason, outcome.answer
         if cited and not await _still_current(session, workspace_id, cited):
@@ -279,10 +371,25 @@ async def _save(
             model=model,
             prompt_version=PROMPT_VERSION,
             attempts=outcome.attempts,
-            problems=outcome.problems,
-            prompt_tokens=outcome.prompt_tokens,
-            output_tokens=outcome.output_tokens,
+            problems=[*(gathered.problems if gathered else []), *outcome.problems],
+            # The agent's steps cost tokens too; budgets (milestone 8) need the total.
+            prompt_tokens=outcome.prompt_tokens + (gathered.prompt_tokens if gathered else 0),
+            output_tokens=outcome.output_tokens + (gathered.output_tokens if gathered else 0),
             duration_ms=duration_ms,
+            account_ref=question.account.account_ref if gathered and question.account else None,
+            agent_version=AGENT_VERSION if gathered else None,
+            steps=[
+                AnswerStep(
+                    position=step.step,
+                    tool=step.tool,
+                    args=step.args,
+                    label=step.label,
+                    ok=step.ok,
+                    result=step.text,
+                    duration_ms=step.duration_ms,
+                )
+                for step in (gathered.steps if gathered else [])
+            ],
         )
         session.add(answer)
         await session.commit()
@@ -306,8 +413,9 @@ async def _still_current(
 def _source_json(source: Source) -> dict[str, Any]:
     return {
         "label": source.label,
-        "chunk_id": str(source.chunk_id),
-        "source_id": str(source.source_id),
+        "kind": source.kind.value,
+        "chunk_id": str(source.chunk_id) if source.chunk_id else None,
+        "source_id": str(source.source_id) if source.source_id else None,
         "source_title": source.source_title,
         "source_version": source.source_version,
         "heading": source.heading,

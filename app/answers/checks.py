@@ -19,7 +19,9 @@ ANSWER_MAX_CHARS = 4_000
 # Fewer words than this match almost any source by accident ("the card").
 MIN_QUOTE_WORDS = 3
 
-_MARKER = re.compile(r"\[\s*S?(\d+(?:\s*[,;]\s*S?\d+)*)\s*\]", re.IGNORECASE)
+# [S1], [T2], [S1, T3], or a bare [1] (read as S1, the older spelling).
+_MARKER = re.compile(r"\[\s*([ST]?\d+(?:\s*[,;]\s*[ST]?\d+)*)\s*\]", re.IGNORECASE)
+_LABEL = re.compile(r"([ST]?)(\d+)", re.IGNORECASE)
 _WORD = re.compile(r"\w+")
 
 
@@ -29,7 +31,7 @@ class Citation(BaseModel):
 
     @property
     def label(self) -> str:
-        """The label in our spelling: the model may write "[S1]", "s1", or "1"."""
+        """The label in our spelling: the model may write "[S1]", "s1", "t2", or "1"."""
         label = self.source.strip(" []").upper()
         return f"S{label}" if label.isdigit() else label
 
@@ -87,18 +89,18 @@ def quote_in(quote: str, source: Source) -> bool:
     matter, but every word and number does, in order: "2.6 percent" cannot pass as
     "26 percent", because "2.6" is the two words "2 6".
     """
-    wanted = f" {_normalize(quote)} "
-    return wanted in f" {_normalize(source.content)} " or (
-        wanted in f" {_normalize(source.heading)} "
+    wanted = f" {normalize(quote)} "
+    return wanted in f" {normalize(source.content)} " or (
+        wanted in f" {normalize(source.heading)} "
     )
 
 
 def cited_labels(text: str) -> set[str]:
-    """The labels in [S1], [S1, S3], or [1] markers."""
+    """The labels in [S1], [T1], [S1, T3], or [1] markers."""
     return {
-        f"S{int(number)}"
+        f"{(letter or 'S').upper()}{int(number)}"
         for match in _MARKER.finditer(text)
-        for number in re.findall(r"\d+", match.group(1))
+        for letter, number in _LABEL.findall(match.group(1))
     }
 
 
@@ -114,7 +116,7 @@ def _check_answer(reply: Reply) -> list[str]:
     return [f"the answer mentions {label} but does not cite it" for label in unchecked]
 
 
-def _normalize(text: str) -> str:
+def normalize(text: str) -> str:
     # NFKC folds look-alikes, such as non-breaking spaces and full-width digits.
     return " ".join(_WORD.findall(unicodedata.normalize("NFKC", text).lower()))
 

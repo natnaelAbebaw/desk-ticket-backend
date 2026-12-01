@@ -14,6 +14,7 @@ from app.core.redis import get_redis
 from app.core.security import decode_access_token, unauthorized
 from app.db.session import get_db
 from app.embeddings import Embedder
+from app.live import LiveData
 from app.llm import LLM
 from app.models.user import User
 from app.models.workspace import WorkspaceMember, WorkspaceRole
@@ -77,6 +78,11 @@ def get_embedder(request: Request) -> Embedder:
 def get_llm(request: Request) -> LLM:
     """The process-wide language model client, like get_embedder."""
     return request.app.state.llm
+
+
+def get_live_data(request: Request) -> LiveData | None:
+    """The company-system connector, or None when tools are turned off."""
+    return request.app.state.live
 
 
 def _identity(request: Request) -> str:

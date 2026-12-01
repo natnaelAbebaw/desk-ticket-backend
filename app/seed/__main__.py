@@ -87,6 +87,12 @@ async def seed_workspace(session: AsyncSession, spec: Workspace) -> uuid.UUID:
             MemberCreate(user_id=ids[person.key], role=WorkspaceRole(person.role)),
             actor_role=WorkspaceRole.owner.value,
         )
+    for person in spec.people:
+        if person.account:
+            # The link an owner or admin sets with PUT .../members/{user_id}/account.
+            await workspace_service.set_account(
+                session, workspace.id, ids[person.key], person.account
+            )
 
     async def member(key: str) -> WorkspaceMember:
         # The knowledge services take the membership row: it carries the role that
@@ -210,7 +216,8 @@ async def report(session: AsyncSession, workspace_ids: list[uuid.UUID]) -> None:
         print(f"\n{spec.name}  (slug {spec.slug}, id {workspace_id})")
         print(f"  tickets: {tickets}   knowledge: {knowledge}   jobs: {job_summary}")
         for person in spec.people:
-            print(f"  {person.role:<7} {person.name:<16} {person.email}")
+            account = f"  account {person.account}" if person.account else ""
+            print(f"  {person.role:<7} {person.name:<16} {person.email}{account}")
     print(f"\nEvery password: {PASSWORD}")
 
 

@@ -2,6 +2,9 @@
 
 Staff only: drafts quote internal knowledge and are unreviewed. Plain members (the
 customers' side) get 403, and nothing is ever sent to them automatically.
+
+Ticket drafts also run the agent (app/agent/): if the requester's account is linked, it
+looks up their live data first. Plain questions do not, since there is no customer.
 """
 
 import logging
@@ -16,6 +19,7 @@ from app.answers import service as answer_service
 from app.answers.service import Event, Question
 from app.api.deps import (
     get_embedder,
+    get_live_data,
     get_llm,
     rate_limit_default,
     rate_limit_writes,
@@ -26,9 +30,10 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.session import get_db, get_session_factory
 from app.embeddings import Embedder
+from app.live import LiveData
 from app.llm import LLM
 from app.models.workspace import WorkspaceMember, WorkspaceRole
-from app.schemas.answer import AnswerOptions, AnswerRate, AnswerRead, AnswerRequest
+from app.schemas.answer import AnswerRate, AnswerRead, AnswerRequest, TicketAnswerOptions
 
 logger = logging.getLogger("app.answers")
 
@@ -45,8 +50,9 @@ ticket_router = APIRouter(dependencies=[Depends(rate_limit_default)])
 _RESPONSES: dict[int | str, dict[str, Any]] = {
     200: {
         "description": "stream=false: the finished answer. stream=true: events `sources`, "
-        "`progress`, `token`, `reset` (discard the text so far), then `done` (the finished "
-        "answer) or `error`. Only `done` is final.",
+        "`progress`, `tool_call` and `tool_result` (ticket drafts with a linked account), "
+        "`token`, `reset` (discard the text so far), then `done` (the finished answer) or "
+        "`error`. Only `done` is final.",
         "model": AnswerRead,
         "content": {"text/event-stream": {}},
     }
@@ -63,6 +69,7 @@ class AnswerMaker:
         factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
         embedder: Annotated[Embedder, Depends(get_embedder)],
         llm: Annotated[LLM, Depends(get_llm)],
+        live: Annotated[LiveData | None, Depends(get_live_data)],
         settings: Annotated[Settings, Depends(get_settings)],
     ) -> None:
         self.workspace_id = member.workspace_id
@@ -71,22 +78,27 @@ class AnswerMaker:
         self._factory = factory
         self._embedder = embedder
         self._llm = llm
-        self._timeout_seconds = settings.llm_timeout_seconds
+        self._live = live
+        self._settings = settings
 
-    async def respond(self, question: Question, *, stream: bool) -> AnswerRead | StreamingResponse:
+    async def respond(
+        self, question: Question, *, stream: bool, use_tools: bool = False
+    ) -> AnswerRead | StreamingResponse:
         # The permission checks above read from the request's session, which keeps its
         # connection until the response ends: minutes from now. End the transaction, so
         # the connection goes back to the pool while the model works.
         await self.session.commit()
+        # Without a connector the service skips the lookups.
+        live = self._live if use_tools else None
         if not stream:
-            return await self._make(question)
+            return await self._make(question, live)
 
         async def work(send: Send) -> None:
             async def emit(event: Event) -> None:
                 await send(event.name, event.data)
 
             try:
-                answer = await self._make(question, emit)
+                answer = await self._make(question, live, emit)
             except AppError as exc:
                 # The 200 status went out with the first event, so errors that happen
                 # later have to travel inside the stream.
@@ -100,7 +112,10 @@ class AnswerMaker:
         return sse_response(work)
 
     async def _make(
-        self, question: Question, emit: answer_service.Emit = answer_service.ignore_events
+        self,
+        question: Question,
+        live: LiveData | None,
+        emit: answer_service.Emit = answer_service.ignore_events,
     ) -> AnswerRead:
         answer = await answer_service.produce_answer(
             self._factory,
@@ -109,8 +124,11 @@ class AnswerMaker:
             workspace_id=self.workspace_id,
             user_id=self.user_id,
             question=question,
-            timeout_seconds=self._timeout_seconds,
+            timeout_seconds=self._settings.llm_timeout_seconds,
             emit=emit,
+            live=live,
+            max_tool_calls=self._settings.agent_max_tool_calls,
+            tool_timeout_seconds=self._settings.tool_timeout_seconds,
         )
         return AnswerRead.model_validate(answer)
 
@@ -139,14 +157,15 @@ async def ask_question(payload: AnswerRequest, maker: Maker) -> AnswerRead | Str
     dependencies=[Depends(rate_limit_writes)],
 )
 async def draft_ticket_reply(
-    ticket_id: uuid.UUID, payload: AnswerOptions, maker: Maker
+    ticket_id: uuid.UUID, payload: TicketAnswerOptions, maker: Maker
 ) -> AnswerRead | StreamingResponse:
-    """Draft a reply to a ticket from its public text. The draft is not posted: an agent
-    reviews it and sends their own reply."""
+    """Draft a reply to a ticket from its public text, and from the requester's live
+    account data if their account is linked. The draft is not posted: an agent reviews
+    it and sends their own reply."""
     question = await answer_service.question_from_ticket(
         maker.session, maker.workspace_id, ticket_id
     )
-    return await maker.respond(question, stream=payload.stream)
+    return await maker.respond(question, stream=payload.stream, use_tools=payload.use_tools)
 
 
 @router.get("/{answer_id}", response_model=AnswerRead)

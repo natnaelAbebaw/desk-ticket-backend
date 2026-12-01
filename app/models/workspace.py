@@ -36,4 +36,9 @@ class WorkspaceMember(Base):
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     role: Mapped[str] = mapped_column(String(32), default=WorkspaceRole.member.value)
+    # This person's account in the company's own systems (payouts, devices, orders),
+    # set by an owner or admin. The agent's tools look up the ticket requester's
+    # account, and only that one. Several people may share an account (two managers of
+    # one café). None: nothing to look up for their tickets.
+    account_ref: Mapped[str | None] = mapped_column(String(100))
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

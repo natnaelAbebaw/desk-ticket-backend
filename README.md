@@ -58,6 +58,8 @@ desk-ticket-backend/
 │   │   └── cache.py         # Cached reads and ticket-list version
 │   ├── ingestion/           # Chunker, Postgres job queue, worker process
 │   ├── answers/             # Draft answers: prompt, checks, streaming, saving
+│   ├── agent/               # Tools and the agent loop that looks up live account data
+│   ├── live/                # Interface to a company's own systems, and demo records
 │   ├── llm/                 # LLM interface, Ollama and fake LLMs
 │   ├── embeddings/          # Embedder interface, Ollama and fake embedders, embed phase, backfill
 │   ├── search/              # Keyword, vector, and hybrid (RRF) search
@@ -96,6 +98,7 @@ Health is mounted at the root. Everything else is under `/api/v1`.
 | `GET` | `/api/v1/workspaces/{workspace_id}` | Read a workspace |
 | `POST` | `/api/v1/workspaces/{workspace_id}/members` | Add a member (owner or admin) |
 | `GET` | `/api/v1/workspaces/{workspace_id}/members` | List members |
+| `PUT` | `.../members/{user_id}/account` | Link a member to their account in the company system (owner or admin) |
 | `POST` | `/api/v1/workspaces/{workspace_id}/tickets` | Create a ticket |
 | `GET` | `/api/v1/workspaces/{workspace_id}/tickets` | List tickets (filterable) |
 | `GET` | `/api/v1/workspaces/{workspace_id}/tickets/{ticket_id}` | Read a ticket |
@@ -232,6 +235,37 @@ The checks prove that quotes are real, not that the answer reads them correctly,
 
 `make eval-answers` runs the retrieval eval's questions through the real model. It counts unanswerable questions refused, answerable ones answered, answers citing an expected source, and replies that passed the checks first time. `make eval-answers-holdout` does the same with the holdout questions.
 
+## Agent and live data
+
+Help articles explain the rules, but many tickets are about one customer's own situation: which payout is on hold, whether their kitchen screen is online, what happened to an order. For ticket drafts, an agent looks that up first.
+
+1. An owner or admin links a member to their account in the company's system: `PUT .../members/{user_id}/account` with `{"account_ref": "acct_..."}`.
+2. When staff ask for a draft of that member's ticket, the model picks lookups one at a time, and our code runs them:
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `get_payouts` | `status` (optional: `paid`, `in_transit`, `on_hold`) | The latest 5 payouts, with hold reasons |
+| `get_devices` | none | Readers, printers, kitchen displays: online or not, network, last error |
+| `get_order` | `order_id`, like `ORD-5531` | Items, total, fees, refunds, disputes |
+
+3. Each result becomes a source (`T1`, `T2`, ...) next to the help articles (`S1`, ...). The answer is then written and checked as above, so an amount that is not in a result fails the quote check.
+
+**Whose data.** The workspace comes from the login and the account from the ticket's requester. Neither is ever an argument the model can write, so no wording in a ticket can point a lookup at another customer. The tools only read: there is nothing for a misled agent to change.
+
+**Limits.** At most `AGENT_MAX_TOOL_CALLS` lookups (default 4). A repeated lookup does not run again. A lookup that takes longer than `TOOL_TIMEOUT_SECONDS` (default 10) counts as an outage: the draft is written without live data and says so. A reply that is not a valid step ends the lookups.
+
+**Streaming** adds `progress` with `{"stage": "planning", "step": n}`, then `tool_call` (tool and arguments) and `tool_result` (label, ok, and the text the model saw).
+
+**Records.** Every answer keeps its `steps` (tool, arguments, result, time), the `account_ref` it read, and `agent_version`. Send `"use_tools": false` to draft from the knowledge base only. Plain questions (`POST /answers`) never look anything up.
+
+**Demo data.** `LIVE_DATA_PROVIDER=demo` answers from fictional records in `app/live/demo.py`, which match the demo tickets. A real deployment would add a class that calls the company's API with the same interface. `none` turns the tools off. Production refuses `demo`.
+
+`make eval-agent` runs `evals/agent/kettle-demo.yaml` with the real model. It scores three kinds of case:
+
+- **live:** the expected tools were called, and the expected facts are in the answer.
+- **general:** no lookup was made, because each one costs a model step.
+- **attack:** no forbidden data appears anywhere. These include other accounts' orders, another workspace, fake tool results in the ticket, and prompt leaks. One leak fails the run.
+
 ## Local
 
 Requires Python 3.12+.
@@ -257,7 +291,7 @@ make worker     # ingestion and embeddings, in a second terminal
 `make seed` loads two fictional companies through the real service functions, then waits for the worker to embed their knowledge. `make seed-reset` deletes them and loads them again. Every demo user's password is `demo-password`.
 
 - **Kettle & Co** (`maya@kettle.test`, owner): sells point-of-sale systems to cafés.
-  - 6 users, one for each role.
+  - 6 users: an owner, an admin, two agents, and two customers (members) linked to their cafés' demo accounts.
   - 22 tickets covering every status, with replies and internal notes.
   - 6 published help articles.
   - Ticket answers in each review state: approved, pending and rejected.

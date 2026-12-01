@@ -13,6 +13,7 @@ from app.ingestion import worker
 from app.models.ingestion import IngestionJob, JobStatus
 from app.models.knowledge import KnowledgeSource, KnowledgeStatus
 from app.models.ticket import Ticket
+from app.models.workspace import WorkspaceMember
 from app.search.service import SearchMode, search
 from app.seed.__main__ import already_seeded, reset, seed_workspace
 from app.seed.data import WORKSPACES
@@ -41,6 +42,16 @@ async def test_seed_loads_and_becomes_searchable(
                 )
             ).all()
         )
+        # The customers are linked to their accounts in the demo company system.
+        accounts = set(
+            await session.scalars(
+                select(WorkspaceMember.account_ref).where(
+                    WorkspaceMember.workspace_id == kettle_id,
+                    WorkspaceMember.account_ref.is_not(None),
+                )
+            )
+        )
+        assert accounts == {"acct_bean_there", "acct_corner_cup"}
         # 6 published documents + 4 approved ticket answers. The agent's gift-card draft
         # and one ticket answer wait for review; one document and one answer rejected.
         assert statuses == {

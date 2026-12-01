@@ -1,4 +1,4 @@
-from app.models.answer import Answer, AnswerRating, AnswerStatus, NoAnswerReason
+from app.models.answer import Answer, AnswerRating, AnswerStatus, AnswerStep, NoAnswerReason
 from app.models.ingestion import IngestionJob, JobStatus, KnowledgeChunk
 from app.models.knowledge import KnowledgeKind, KnowledgeSource, KnowledgeStatus
 from app.models.ticket import (
@@ -18,6 +18,7 @@ __all__ = [
     "Answer",
     "AnswerRating",
     "AnswerStatus",
+    "AnswerStep",
     "IngestionJob",
     "JobStatus",
     "KnowledgeChunk",

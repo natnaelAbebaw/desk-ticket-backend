@@ -44,12 +44,13 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from alembic import command
-from app.api.deps import get_embedder, get_llm
+from app.api.deps import get_embedder, get_live_data, get_llm
 from app.core.config import Settings, get_settings
 from app.core.redis import close_redis
 from app.db.base import Base
 from app.db.session import get_db, get_session_factory
 from app.embeddings import FakeEmbedder
+from app.live import DemoLiveData
 from app.llm import FakeLLM
 from app.main import app
 
@@ -100,6 +101,7 @@ async def client(
     db_engine: AsyncEngine,
     embedder: FakeEmbedder,
     llm: FakeLLM,
+    live: DemoLiveData,
 ) -> AsyncIterator[AsyncClient]:
     monkeypatch.setenv("REDIS_URL", "")
     monkeypatch.setenv("SECRET_KEY", "test-secret-key-that-is-at-least-32-chars")
@@ -121,6 +123,7 @@ async def client(
     # so chunk vectors and query vectors come from one model.
     app.dependency_overrides[get_embedder] = lambda: embedder
     app.dependency_overrides[get_llm] = lambda: llm
+    app.dependency_overrides[get_live_data] = lambda: live
     app.dependency_overrides[get_session_factory] = lambda: session_factory
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as http:
@@ -156,3 +159,9 @@ def embedder() -> FakeEmbedder:
 def llm() -> FakeLLM:
     # Says "I don't know" unless the test queues replies on llm.replies.
     return FakeLLM()
+
+
+@pytest.fixture
+def live() -> DemoLiveData:
+    # No accounts: lookups find nothing unless a test passes its own records.
+    return DemoLiveData({})

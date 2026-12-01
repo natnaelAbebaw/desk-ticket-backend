@@ -1,4 +1,4 @@
-.PHONY: install db ollama dev worker reembed seed seed-reset eval eval-baseline eval-holdout eval-answers eval-answers-holdout test lint migrate
+.PHONY: install db ollama dev worker reembed seed seed-reset eval eval-baseline eval-holdout eval-answers eval-answers-holdout eval-agent test lint migrate
 
 install:
 	python -m pip install -e ".[dev]"
@@ -47,6 +47,11 @@ eval-answers:
 
 eval-answers-holdout:
 	python -m app.evals.answers --dataset evals/retrieval/kettle-demo-holdout.yaml
+
+# The agent: right lookups, right facts, no leaks (see app/evals/agent.py). Exits 2 on
+# any leak in the attack cases.
+eval-agent:
+	python -m app.evals.agent
 
 test:
 	pytest

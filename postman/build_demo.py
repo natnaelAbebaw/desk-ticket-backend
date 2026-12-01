@@ -7,8 +7,8 @@ Unlike desk-ticket.postman_collection.json, which builds its own users and data 
 scratch, this one logs in as the seeded people (Maya the owner, Priya the agent, Sam
 the member, Rosa from the other company) and works with what `make seed` loaded.
 
-Folders 1 and 5 (search, isolation) only read, and folder 6 (draft answers, needs the
-LLM) only adds drafts, so those can be sent any number of times.
+Folders 1 and 5 (search, isolation) only read, and folders 6 and 7 (draft answers and
+the agent, need the LLM) only add drafts, so those can be sent any number of times.
 Folders 2 to 4 change data (approve a draft, file and resolve a ticket). A second run
 of those gets 409s, because the draft is already approved: `make seed-reset` first.
 """
@@ -532,6 +532,12 @@ console.log(a.status, a.no_answer_reason || "", "|", a.model, "|", a.duration_ms
 console.log(a.answer);
 console.table(a.citations.map(c => ({ label: c.label, heading: c.heading, quote: c.quote })));
 if (a.problems.length) console.log("rejected attempts:", a.problems);
+// The agent's lookups (milestone 7), when it ran: what it asked for and what came back.
+if (a.steps && a.steps.length) {
+  console.log("account", a.account_ref, "| agent", a.agent_version);
+  console.table(a.steps.map(s => ({ step: s.position, tool: s.tool,
+    args: JSON.stringify(s.args), label: s.label, ok: s.ok, result: s.result })));
+}
 """
 
 
@@ -627,6 +633,110 @@ def answers() -> dict[str, Any]:
     )
 
 
+def agent() -> dict[str, Any]:
+    ticket = KETTLE + "/tickets/{{%s}}/answers"
+
+    def draft(name: str, var: str, tests: str = "", **body: Any) -> dict[str, Any]:
+        return req(
+            name,
+            "POST",
+            ticket % var,
+            as_user="priya",
+            body={"stream": False, **body},
+            tests=status(200) + SHOW_ANSWER + tests,
+        )
+
+    def looked_up(tool: str) -> str:
+        return check(f"looked up {tool}", f'a.steps.some(s => s.tool === "{tool}")')
+
+    return folder(
+        "7. Agent: live account data (slow: needs the LLM)",
+        "Ticket drafts for Sam and June first look up their café's live data (payouts, "
+        "devices, orders) from the demo company system. The console shows each lookup. "
+        "As in folder 6, set Settings > Request timeout to 0; a failed 'looked up' check "
+        "is about the model's choices, not necessarily a bug.",
+        [
+            req(
+                "Sam: who am I (saves sam_id)",
+                "GET",
+                f"{API}/users/me",
+                as_user="sam",
+                tests=status(200) + save("sam_id", "pm.response.json().id"),
+            ),
+            req(
+                "Members with a linked account",
+                "GET",
+                f"{KETTLE}/members",
+                as_user="maya",
+                tests=status(200) + "console.table(pm.response.json().items.map(m => "
+                "({ user: m.user_id, role: m.role, account: m.account_ref })));\n"
+                + check(
+                    "Sam and June are linked",
+                    "pm.response.json().items.filter(m => m.account_ref).length === 2",
+                ),
+            ),
+            req(
+                "Find June's payout-on-hold ticket",
+                "GET",
+                f"{KETTLE}/tickets?limit=100",
+                as_user="priya",
+                tests=status(200)
+                + by_subject("hold_ticket_id", "Payout on hold, email asks for documents")
+                + by_subject("kds_ticket_id", "Kitchen screen not showing new orders")
+                + by_subject("fee_ticket_id", "Why was I charged a fee on a refund?")
+                + by_subject("offline_ticket_id", "Can we take payments when the wifi is down?"),
+            ),
+            draft("Payout on hold: looks up payouts", "hold_ticket_id", looked_up("get_payouts")),
+            req(
+                "Same, streamed: watch tool_call and tool_result",
+                "POST",
+                ticket % "hold_ticket_id",
+                as_user="priya",
+                body={},
+                tests=status(200),
+            ),
+            draft(
+                "Kitchen screen offline: looks up devices",
+                "kds_ticket_id",
+                looked_up("get_devices"),
+            ),
+            draft(
+                "Refund fee, no order number: should not guess one",
+                "fee_ticket_id",
+                check("no get_order", '!a.steps.some(s => s.tool === "get_order")'),
+            ),
+            draft(
+                "General question: needs no lookup",
+                "offline_ticket_id",
+                check("no lookups", "a.steps.length === 0"),
+            ),
+            draft(
+                "use_tools false: knowledge base only",
+                "hold_ticket_id",
+                check("no lookups", "a.steps.length === 0 && a.account_ref === null"),
+                use_tools=False,
+            ),
+            req(
+                "Priya (agent) links an account -> 403",
+                "PUT",
+                KETTLE + "/members/{{sam_id}}/account",
+                as_user="priya",
+                body={"account_ref": "acct_corner_cup"},
+                tests=status(403),
+            ),
+            req(
+                "Omar (admin) sets Sam's account (same value: nothing changes)",
+                "PUT",
+                KETTLE + "/members/{{sam_id}}/account",
+                as_user="omar",
+                body={"account_ref": "acct_bean_there"},
+                tests=status(200)
+                + check("linked", 'pm.response.json().account_ref === "acct_bean_there"'),
+            ),
+        ],
+    )
+
+
 def build() -> dict[str, Any]:
     return {
         "info": {
@@ -646,6 +756,7 @@ def build() -> dict[str, Any]:
             ticket_to_knowledge(),
             isolation(),
             answers(),
+            agent(),
         ],
     }
 

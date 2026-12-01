@@ -56,6 +56,16 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = Field(default=6_144, ge=256)
     # For the whole answer, including a retry. On a laptop CPU minutes are normal.
     llm_timeout_seconds: float = Field(default=900.0, gt=0)
+    # Live data for the agent's tools. See app/live/ and app/agent/.
+    # "demo" answers from fictional records for the demo workspaces; "none" turns the
+    # tools off, so ticket drafts use the knowledge base only.
+    live_data_provider: Literal["demo", "none"] = "demo"
+    # Tool calls per draft. Each one is a full model step (minutes on a CPU), and a
+    # support question rarely needs more than two lookups.
+    agent_max_tool_calls: int = Field(default=4, ge=1, le=10)
+    # One lookup in the company system. Much shorter than the model's limit: a slow
+    # lookup is an outage to report, not something to wait out.
+    tool_timeout_seconds: float = Field(default=10.0, gt=0)
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     log_level: str = "INFO"
     log_json: bool = False
@@ -87,6 +97,9 @@ class Settings(BaseSettings):
             raise ValueError("EMBEDDING_PROVIDER=fake is for tests only")
         if self.llm_provider == "fake":
             raise ValueError("LLM_PROVIDER=fake is for tests only")
+        if self.live_data_provider == "demo":
+            # Fictional balances and orders would end up in real customers' drafts.
+            raise ValueError("LIVE_DATA_PROVIDER=demo is for the demo data only")
         return self
 
 

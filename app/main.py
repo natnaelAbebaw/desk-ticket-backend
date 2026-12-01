@@ -19,6 +19,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.core.redis import close_redis, init_redis
 from app.db.session import engine
 from app.embeddings import build_embedder
+from app.live import build_live_data
 from app.llm import build_llm
 
 logger = logging.getLogger(__name__)
@@ -39,7 +40,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # through the get_embedder dependency, which tests override with a fake.
         app.state.embedder = build_embedder(settings)
         app.state.llm = build_llm(settings)
+        app.state.live = build_live_data(settings)
         yield
+        if app.state.live is not None:
+            await app.state.live.aclose()
         await app.state.llm.aclose()
         await app.state.embedder.aclose()
         await close_redis()
