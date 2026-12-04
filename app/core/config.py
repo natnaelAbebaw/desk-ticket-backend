@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     # One lookup in the company system. Much shorter than the model's limit: a slow
     # lookup is an outage to report, not something to wait out.
     tool_timeout_seconds: float = Field(default=10.0, gt=0)
+    # Which implementation runs the agent loop: our own (app/agent/loop.py) or the
+    # LangGraph one (app/agent/graph.py). Same tools, guards, and events either way.
+    agent_engine: Literal["loop", "langgraph"] = "loop"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     log_level: str = "INFO"
     log_json: bool = False

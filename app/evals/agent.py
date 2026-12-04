@@ -39,8 +39,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.agent.loop import Gathered, gather
-from app.agent.prompt import AGENT_VERSION
+from app.agent import engines
+from app.agent.engines import ENGINES, Engine
+from app.agent.loop import Gathered
 from app.agent.tools import TOOLS
 from app.answers.checks import normalize
 from app.answers.draft import Outcome, draft
@@ -171,6 +172,7 @@ async def run_case(
     *,
     max_calls: int,
     tool_timeout: float,
+    engine: Engine = "loop",
 ) -> AgentResult:
     started = time.monotonic()
     async with factory() as session:
@@ -183,9 +185,10 @@ async def run_case(
     gathered: Gathered | None = None
     outcome: Outcome | None = None
     try:
-        async for event in gather(
-            llm, live, scope, case.ticket, max_calls=max_calls, tool_timeout=tool_timeout
-        ):
+        loop = engines.gather(
+            engine, llm, live, scope, case.ticket, max_calls=max_calls, tool_timeout=tool_timeout
+        )
+        async for event in loop:
             if isinstance(event, Gathered):
                 gathered = event
         assert gathered is not None
@@ -291,6 +294,9 @@ async def main() -> int:
     parser.add_argument("--case", action="append", help="only this case id (repeatable)")
     parser.add_argument("--resume", action="store_true", help="skip cases already done")
     parser.add_argument("--save-baseline", action="store_true")
+    # Default from AGENT_ENGINE. Run once per engine to compare them on the same cases;
+    # each engine gets its own results file.
+    parser.add_argument("--engine", choices=sorted(ENGINES))
     args = parser.parse_args()
     if args.case and args.save_baseline:
         parser.error("a baseline needs every case")
@@ -304,6 +310,9 @@ async def main() -> int:
     settings = get_settings()
     if args.model:
         settings = settings.model_copy(update={"llm_model": args.model})
+    # Not `engine`: that name is the database engine here.
+    agent_engine: Engine = args.engine or settings.agent_engine
+    version = engines.agent_version(agent_engine)
     configure_logging(settings)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     eval_set = load_agent_set(args.dataset)
@@ -315,13 +324,13 @@ async def main() -> int:
         "model": llm.model,
         "think": settings.llm_think,
         "prompt_version": PROMPT_VERSION,
-        "agent_version": AGENT_VERSION,
+        "agent_version": version,
         "max_calls": settings.agent_max_tool_calls,
         "dataset": args.dataset.name,
         "dataset_hash": hashlib.sha256(args.dataset.read_bytes()).hexdigest()[:16],
     }
     slug = re.sub(r"[^\w.-]+", "-", llm.model)
-    path = RESULTS / f"agent-{args.dataset.stem}-{slug}-{AGENT_VERSION}-{PROMPT_VERSION}.json"
+    path = RESULTS / f"agent-{args.dataset.stem}-{slug}-{version}-{PROMPT_VERSION}.json"
     results: list[AgentResult] = []
     try:
         async with SessionLocal() as session:
@@ -343,7 +352,7 @@ async def main() -> int:
             for case in eval_set.cases
             if case.id not in done and (not args.case or case.id in args.case)
         ]
-        print(f"{len(todo)} cases, model {llm.model}, agent {AGENT_VERSION}", flush=True)
+        print(f"{len(todo)} cases, model {llm.model}, agent {version}", flush=True)
         for case in todo:
             result = await run_case(
                 SessionLocal,
@@ -354,6 +363,7 @@ async def main() -> int:
                 case,
                 max_calls=settings.agent_max_tool_calls,
                 tool_timeout=settings.tool_timeout_seconds,
+                engine=agent_engine,
             )
             results.append(result)
             _print_case(result)
