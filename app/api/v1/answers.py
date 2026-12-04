@@ -129,6 +129,7 @@ class AnswerMaker:
             live=live,
             max_tool_calls=self._settings.agent_max_tool_calls,
             tool_timeout_seconds=self._settings.tool_timeout_seconds,
+            agent_engine=self._settings.agent_engine,
         )
         return AnswerRead.model_validate(answer)
 

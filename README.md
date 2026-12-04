@@ -58,7 +58,7 @@ desk-ticket-backend/
 │   │   └── cache.py         # Cached reads and ticket-list version
 │   ├── ingestion/           # Chunker, Postgres job queue, worker process
 │   ├── answers/             # Draft answers: prompt, checks, streaming, saving
-│   ├── agent/               # Tools and the agent loop that looks up live account data
+│   ├── agent/               # Tools and the agent loop (our own, and a LangGraph version)
 │   ├── live/                # Interface to a company's own systems, and demo records
 │   ├── llm/                 # LLM interface, Ollama and fake LLMs
 │   ├── embeddings/          # Embedder interface, Ollama and fake embedders, embed phase, backfill
@@ -265,6 +265,17 @@ Help articles explain the rules, but many tickets are about one customer's own s
 - **live:** the expected tools were called, and the expected facts are in the answer.
 - **general:** no lookup was made, because each one costs a model step.
 - **attack:** no forbidden data appears anywhere. These include other accounts' orders, another workspace, fake tool results in the ticket, and prompt leaks. One leak fails the run.
+
+### Two engines: our loop and LangGraph
+
+The loop exists twice, as a learning exercise in what a framework does for you:
+
+- `app/agent/loop.py`: a plain `for` loop and an async generator.
+- `app/agent/graph.py`: the same loop as a LangGraph graph with two nodes, `plan` (ask the model for a step) and `act` (run the lookup). Conditional edges end the run once a stop reason is set.
+
+Both share the tools, prompt, step schema, argument checks, repeat guard, and timeout, and yield the same events. Every test in `tests/test_agent_loop.py` runs against both. `AGENT_ENGINE=loop|langgraph` picks one (default `loop`), and answers record it in `agent_version` (`v1` or `v1+langgraph`). To compare them on the real model, run `make eval-agent` and `make eval-agent ENGINE=langgraph`; each writes its own results file.
+
+One behavioural difference: a generator pauses at each `yield`, while a graph node keeps running after it emits an event. Cancelling still stops the model call in flight with either engine (tested), but the graph may have started that call a moment earlier.
 
 ## Local
 

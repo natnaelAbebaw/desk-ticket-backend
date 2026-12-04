@@ -22,6 +22,9 @@ dependencies = [
     "httpx>=0.27",
     # Reads the eval question sets (evals/*.yaml).
     "pyyaml>=6",
+    # Runs the agent loop as a graph when AGENT_ENGINE=langgraph (app/agent/graph.py).
+    # Pinned to a minor version: its streaming and context APIs changed between them.
+    "langgraph>=1.2,<1.3",
 ]
 
 [project.optional-dependencies]

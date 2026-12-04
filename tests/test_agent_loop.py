@@ -2,17 +2,22 @@
 
 The model's choices are scripted, so these tests check what our code does with them:
 what runs, in whose account, what is refused, and when the loop stops.
+
+Every test runs once per engine (our loop and the LangGraph one): they promise the
+same behaviour, and this is what holds them to it.
 """
 
 import asyncio
 import json
 import uuid
+from collections.abc import AsyncGenerator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
 import pytest
 
+from app.agent.engines import ENGINES
 from app.agent.loop import (
     UNAVAILABLE,
     Gathered,
@@ -36,7 +41,8 @@ from app.live import (
     Order,
     Payout,
 )
-from app.llm import FakeLLM
+from app.llm import FakeLLM, LLMError, Message, TextDelta, ThinkingDelta
+from app.llm.base import Delta
 
 ACCOUNTS = {
     "acme": {
@@ -122,6 +128,14 @@ ACCOUNTS = {
 }
 SCOPE = AccountScope(uuid.uuid4(), "acme", "acct_a")
 TICKET = "Subject: Help\n\nCustomer: Where is my money?"
+
+
+@pytest.fixture(autouse=True, params=sorted(ENGINES))
+def engine(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
+    # Swaps the `gather` this module calls. Tests that do not use it run twice too,
+    # which costs a millisecond and keeps the fixture simple.
+    monkeypatch.setitem(globals(), "gather", ENGINES[request.param])
+    return request.param
 
 
 def step(tool: str, **args: Any) -> str:
@@ -321,12 +335,46 @@ async def test_a_reply_that_is_not_a_step_ends_the_lookups(reply: str) -> None:
     assert gathered.problems == ["step 1: the reply was not a valid step"]
 
 
-async def test_cancelling_stops_the_model() -> None:
-    llm = FakeLLM([step("get_payouts"), FINISH])
-    loop = gather(llm, DemoLiveData(ACCOUNTS), SCOPE, TICKET, max_calls=4, tool_timeout=1)
-    assert isinstance(await anext(loop), Planning)
-    await loop.aclose()
-    assert llm.calls == []
+class HangingLLM(FakeLLM):
+    """A model that starts a step and never finishes it, like a slow one thinking."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = asyncio.Event()
+        self.closed = False
+
+    async def stream(
+        self, messages: list[Message], *, schema: dict[str, Any]
+    ) -> AsyncGenerator[Delta, None]:
+        self.calls.append(list(messages))
+        self.started.set()
+        try:
+            yield ThinkingDelta("Hmm.")
+            await asyncio.sleep(60)
+            yield TextDelta("never reached")
+        finally:
+            self.closed = True
+
+
+async def test_cancelling_stops_the_model_mid_step() -> None:
+    # The client leaves while the model thinks: the request's task is cancelled. The
+    # model call must end now (on a real server it holds a GPU or CPU), and no lookup
+    # may start afterwards.
+    llm, live = HangingLLM(), DemoLiveData(ACCOUNTS)
+    task = asyncio.create_task(run(llm, live))
+    await asyncio.wait_for(llm.started.wait(), timeout=1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert llm.closed
+    assert live.calls == []
+
+
+async def test_a_failing_model_raises() -> None:
+    # The caller turns this into a 502 and saves nothing. Neither engine may wrap it
+    # into its own error type, or that handling would silently stop matching.
+    with pytest.raises(LLMError, match="down"):
+        await run(FakeLLM([step("get_payouts"), LLMError("down")]))
 
 
 # ---------------------------------------------------------------- injection
