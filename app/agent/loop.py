@@ -78,6 +78,9 @@ class ToolCalled:
 class ToolFinished:
     step: int
     tool: str
+    # As stored (see _stored_args), so the saved answer and the eval record what was
+    # asked for next to what came back, without matching it up with ToolCalled.
+    args: dict[str, Any]
     # T1, T2, ...: set when the result became evidence the answer can cite. None when
     # nothing ran (bad arguments, a repeat), so there is nothing to cite.
     label: str | None
@@ -178,7 +181,7 @@ async def _run(
 
     def finish(text: str, *, ok: bool, label: str | None) -> ToolFinished:
         ms = round((time.monotonic() - started) * 1000)
-        return ToolFinished(number, step.tool, label, ok, text, ms)
+        return ToolFinished(number, step.tool, _stored_args(step.args), label, ok, text, ms)
 
     tool = TOOLS.get(step.tool)
     if tool is None:
