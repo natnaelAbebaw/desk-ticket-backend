@@ -50,8 +50,9 @@ eval-answers-holdout:
 
 # The agent: right lookups, right facts, no leaks (see app/evals/agent.py). Exits 2 on
 # any leak in the attack cases.
+# ENGINE=langgraph runs the LangGraph version of the agent loop on the same cases.
 eval-agent:
-	python -m app.evals.agent
+	python -m app.evals.agent $(if $(ENGINE),--engine $(ENGINE))
 
 test:
 	pytest

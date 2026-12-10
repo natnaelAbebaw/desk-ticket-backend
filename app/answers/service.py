@@ -17,8 +17,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.agent.loop import Gathered, Planning, ToolCalled, ToolFinished, gather
-from app.agent.prompt import AGENT_VERSION
+from app.agent import engines
+from app.agent.engines import Engine
+from app.agent.loop import Gathered, Planning, ToolCalled, ToolFinished
 from app.answers.checks import Citation
 from app.answers.draft import Outcome, Progress, Reset, Token, draft
 from app.answers.prompt import PROMPT_VERSION, Source, SourceKind
@@ -144,6 +145,7 @@ async def produce_answer(
     live: LiveData | None = None,
     max_tool_calls: int = 4,
     tool_timeout_seconds: float = 10.0,
+    agent_engine: Engine = "loop",
 ) -> Answer:
     """Runs to the end and returns the saved answer, reporting progress through `emit`.
 
@@ -166,6 +168,7 @@ async def produce_answer(
                     emit,
                     max_calls=max_tool_calls,
                     tool_timeout=tool_timeout_seconds,
+                    engine=agent_engine,
                 )
                 sources = [*sources, *gathered.sources]
             outcome = await _write(llm, question, sources, emit)
@@ -192,6 +195,7 @@ async def produce_answer(
         degraded=degraded,
         outcome=outcome,
         gathered=gathered,
+        agent_version=engines.agent_version(agent_engine),
         model=llm.model,
         duration_ms=round((time.monotonic() - started) * 1000),
     )
@@ -277,13 +281,20 @@ async def _gather(
     *,
     max_calls: int,
     tool_timeout: float,
+    engine: Engine,
 ) -> Gathered:
     """Run the agent loop, passing each step on to the client as it happens."""
     assert question.account is not None
     gathered: Gathered | None = None
     # aclosing, as in _write: a cancelled request stops the model and the lookups now.
-    loop = gather(
-        llm, live, question.account, question.text, max_calls=max_calls, tool_timeout=tool_timeout
+    loop = engines.gather(
+        engine,
+        llm,
+        live,
+        question.account,
+        question.text,
+        max_calls=max_calls,
+        tool_timeout=tool_timeout,
     )
     async with aclosing(loop) as events:
         async for event in events:
@@ -340,6 +351,7 @@ async def _save(
     degraded: bool,
     outcome: Outcome,
     gathered: Gathered | None,
+    agent_version: str,
     model: str,
     duration_ms: int,
 ) -> Answer:
@@ -377,7 +389,7 @@ async def _save(
             output_tokens=outcome.output_tokens + (gathered.output_tokens if gathered else 0),
             duration_ms=duration_ms,
             account_ref=question.account.account_ref if gathered and question.account else None,
-            agent_version=AGENT_VERSION if gathered else None,
+            agent_version=agent_version if gathered else None,
             steps=[
                 AnswerStep(
                     position=step.step,

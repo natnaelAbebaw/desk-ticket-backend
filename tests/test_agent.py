@@ -15,7 +15,7 @@ from test_agent_loop import ACCOUNTS, FINISH, step
 from test_answers import events
 
 from app.api.deps import get_live_data
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.embeddings import FakeEmbedder
 from app.ingestion import worker
 from app.live import AccountScope, DemoLiveData, Payout
@@ -125,6 +125,22 @@ async def test_draft_looks_up_cites_and_saves_the_steps(
 
     stored = await client.get(f"{desk.url}/answers/{answer['id']}", headers=desk.owner.headers)
     assert stored.json() == answer
+
+
+async def test_the_langgraph_engine_drafts_the_same_answer(
+    client: AsyncClient, desk: Desk, llm: Any, settings: Settings
+) -> None:
+    # AGENT_ENGINE switches the implementation; the answer and its steps are the same,
+    # and agent_version says which one wrote it.
+    app.dependency_overrides[get_settings] = lambda: settings.model_copy(
+        update={"agent_engine": "langgraph"}
+    )
+    llm.replies = [step("get_payouts", status="on_hold"), FINISH, ANSWER]
+    answer = await desk.draft(client, await desk.ticket(client))
+
+    assert answer["status"] == "answered", answer["problems"]
+    assert answer["agent_version"] == "v1+langgraph"
+    assert [(s["tool"], s["label"]) for s in answer["steps"]] == [("get_payouts", "T1")]
 
 
 async def test_stream_shows_each_lookup(client: AsyncClient, desk: Desk, llm: Any) -> None:
